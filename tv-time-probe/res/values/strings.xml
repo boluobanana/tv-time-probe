@@ -1,0 +1,3 @@
+<resources>
+    <string name="service_description">读取极空间播放器界面与音频活动以累计观看时间；到时暂停并显示休息锁定。家长 PIN 可以加时、跳过或关闭。不录音、不联网。停用本服务会停止管控。</string>
+</resources>
