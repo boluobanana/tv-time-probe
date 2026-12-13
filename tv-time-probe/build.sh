@@ -19,6 +19,7 @@ java -classpath build/classes:build/tests PinCryptoTest
 java -classpath build/classes:build/tests KidTimeModelTest
 java -classpath build/classes:build/tests BadgePresentationTest
 java -classpath build/classes:build/tests PauseRecoveryTest
+java -classpath build/classes:build/tests LockScopeTest
 jar cf build/classes.jar -C build/classes .
 "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output build/dex build/classes.jar
 cp build/resources.apk build/unaligned.apk

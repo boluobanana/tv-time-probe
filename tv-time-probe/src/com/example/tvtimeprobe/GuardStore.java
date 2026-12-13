@@ -21,6 +21,7 @@ public final class GuardStore {
         prefs=c.getSharedPreferences("guard",Context.MODE_PRIVATE);
         boot=Settings.Global.getInt(c.getContentResolver(),"boot_count",0);
         policy.enabled=prefs.getBoolean("enabled",false);
+        policy.wholeTv=prefs.getBoolean("wholeTv",false);
         policy.watchLimitMs=prefs.getLong("watch",15*60000L);
         policy.restDurationMs=prefs.getLong("rest",15*60000L);
         policy.dailyLimitMs=prefs.getLong("daily",45*60000L);
@@ -66,7 +67,7 @@ public final class GuardStore {
     public void checkpoint() {if(SystemClock.elapsedRealtime()-checkpointAt>=1000)save();}
     public void save() {
         GuardPolicy p=policy;
-        prefs.edit().putBoolean("enabled",p.enabled).putLong("watch",p.watchLimitMs).putLong("rest",p.restDurationMs)
+        prefs.edit().putBoolean("enabled",p.enabled).putBoolean("wholeTv",p.wholeTv).putLong("watch",p.watchLimitMs).putLong("rest",p.restDurationMs)
             .putLong("daily",p.dailyLimitMs).putLong("used",p.usedMs).putLong("today",p.todayMs)
             .putLong("roundBonus",p.roundBonusMs).putLong("dailyBonus",p.dailyBonusMs).putString("day",p.day)
             .putBoolean("resting",p.resting).putLong("restEndE",p.restEndElapsed).putLong("restEndW",p.restEndWall)
@@ -79,12 +80,12 @@ public final class GuardStore {
         setPin(pin);prefs.edit().putBoolean("testSetup",true).commit();
         policy.watchLimitMs=watchSeconds*1000L;policy.restDurationMs=restSeconds*1000L;
         policy.dailyLimitMs=600000;policy.todayMs=0;policy.dailyBonusMs=0;
-        policy.newRound();policy.enabled=true;save();return true;
+        policy.newRound();policy.enabled=true;policy.wholeTv=false;save();return true;
     }
     public boolean clearTest(String pin) {
         if(!prefs.getBoolean("testSetup",false) || !verify(pin))return false;
         prefs.edit().remove("pinHash").remove("pinSalt").remove("testSetup").commit();
         policy.setEnabled(false);policy.watchLimitMs=900000;policy.restDurationMs=900000;policy.dailyLimitMs=2700000;
-        policy.todayMs=0;policy.dailyBonusMs=0;save();return true;
+        policy.todayMs=0;policy.dailyBonusMs=0;policy.wholeTv=false;save();return true;
     }
 }

@@ -78,6 +78,9 @@ public final class GuardPanel extends ScrollView {
             TextView hint=new TextView(getContext());hint.setText("休息好后，和爸爸妈妈一起回来");hint.setTextSize(15);hint.setTextColor(KidArt.INK);
             hint.setGravity(Gravity.CENTER_VERTICAL);footer.addView(hint,new LinearLayout.LayoutParams(0,dp(50),2));
             button(footer,"家长入口 · PIN",() -> pin(false));
+            if(!p.wholeTv)button(body,"返回电视主页 / 切换信号源",() -> {
+                if(ProbeService.instance!=null)ProbeService.instance.leaveForHome();
+            });
         } else {
             reset("landing","小小观影管家");
             live=text("",20,Color.rgb(112,222,211));
@@ -162,6 +165,12 @@ public final class GuardPanel extends ScrollView {
         button(sound,"试听："+RestReminder.get(getContext()).label(),() -> {
             if(authorized())RestReminder.get(getContext()).play();
         });
+        button(body,"休息时限制整台电视："+(store.policy.wholeTv?"开启":"关闭"),() -> {
+            if(!authorized())return;
+            store.policy.wholeTv=!store.policy.wholeTv;changed("lock_scope_changed");controls();
+        });
+        text(store.policy.wholeTv?"开启：休息遮罩覆盖整台电视，HDMI 也会被遮挡。":
+            "关闭：仅限制极空间，主页和 HDMI 正常使用；切回极空间继续休息。",16,Color.LTGRAY);
         text("跳过休息不会重置今日累计；加时同时增加本轮和今日额度。\n家长模式闲置 60 秒会退出。",16,Color.LTGRAY);
         if(!overlay)button(body,"无障碍服务设置",() -> {if(authorized())openAccessibility();});
         button(body,"退出家长模式",() -> landing());
@@ -201,6 +210,10 @@ public final class GuardPanel extends ScrollView {
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if(event.getKeyCode()==KeyEvent.KEYCODE_BACK) {
+            if(overlay && "landing".equals(screen) && !store.policy.wholeTv) {
+                if(event.getAction()==KeyEvent.ACTION_UP && ProbeService.instance!=null)ProbeService.instance.leaveForHome();
+                return true;
+            }
             if(event.getAction()==KeyEvent.ACTION_UP && !"landing".equals(screen))landing();
             if(overlay||!"landing".equals(screen))return true;
         }

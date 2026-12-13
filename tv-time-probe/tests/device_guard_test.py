@@ -55,6 +55,8 @@ try:
     provisioned = result.get("ENABLED") == "true" and "TEST_SETUP=true" in str(result)
     if not provisioned:
         raise AssertionError("temporary test setup rejected; will not overwrite a family PIN")
+    # This regression suite exercises the original whole-TV rest restrictions.
+    parent("scope_on")
     state = wait(lambda s: s.get("LOCKED") == "true" and s.get("OVERLAY") == "true")
     check(state["AUDIO"] == "false", "automatic pause and full rest overlay")
     used = int(state["USED_MS"])

@@ -3,6 +3,7 @@ package com.example.tvtimeprobe;
 /** Quota state; clocks and the local calendar day are supplied by the caller. */
 public final class GuardPolicy {
     public boolean enabled;
+    public boolean wholeTv;
     public long watchLimitMs=15*60000L, restDurationMs=15*60000L, dailyLimitMs=45*60000L;
     public long usedMs, todayMs, roundBonusMs, dailyBonusMs;
     public boolean resting;

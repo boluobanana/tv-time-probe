@@ -29,7 +29,7 @@ public class ProbeService extends AccessibilityService {
     private WindowManager windows;
     private GuardStore store;
     private String state="UNKNOWN",lastSignature="",foreground="",action="";
-    private long lastLog,lastHome;
+    private long lastLog,lastHome,navigationUntil;
     private boolean target,player,paused,buffering,music,pauseInFlight;
     private final Rect videoBounds=new Rect();
     private final Runnable ticker=new Runnable() {
@@ -56,15 +56,17 @@ public class ProbeService extends AccessibilityService {
     @Override public void onInterrupt() {record("INTERRUPTED");}
 
     private AccessibilityNodeInfo applicationRoot() {
-        if(lockPanel==null) {
-            AccessibilityNodeInfo active=getRootInActiveWindow();
-            if(active!=null)return active;
-        }
+        // Our overlay owns focus during rest. Inspect the underlying app, but let
+        // focused system windows (including Sony's input chooser) take precedence.
         AccessibilityNodeInfo best=null;int layer=Integer.MIN_VALUE;
+        boolean focused=false;
         for(AccessibilityWindowInfo window:getWindows()) {
-            if(window.getType()==AccessibilityWindowInfo.TYPE_APPLICATION && window.getLayer()>layer) {
+            boolean app=window.getType()==AccessibilityWindowInfo.TYPE_APPLICATION;
+            boolean system=window.getType()==AccessibilityWindowInfo.TYPE_SYSTEM && window.isFocused();
+            boolean take=(app || system) && ((!focused && window.isFocused()) || (focused==window.isFocused() && window.getLayer()>layer));
+            if(take) {
                 AccessibilityNodeInfo root=window.getRoot();
-                if(root!=null) {if(best!=null)best.recycle();best=root;layer=window.getLayer();}
+                if(root!=null) {if(best!=null)best.recycle();best=root;layer=window.getLayer();focused=window.isFocused();}
             }
             window.recycle();
         }
@@ -97,18 +99,18 @@ public class ProbeService extends AccessibilityService {
         long recovered=p.recoverPause(engine.pausedMs-previousPause);
         if(entered) {store.save();record("LIMIT_REACHED used="+p.usedMs+" today="+p.todayMs);}
         else if((engine.watchedMs!=previous || recovered>0) && p.enabled)store.checkpoint();
-        if(p.blocked()) {
+        if(shouldCover()) {
             if(lockPanel==null && !pauseInFlight) {
                 if("PLAYING".equals(state))pauseThenLock();else showLock();
             } else if(lockPanel!=null && "PLAYING".equals(state) && now-lastHome>1500) {
                 lastHome=now;performGlobalAction(GLOBAL_ACTION_HOME);action="休息期间检测到重播，已退回主页";record(action);
             }
         } else hideLock();
-        status="STATE="+state+" ENABLED="+p.enabled+" LOCKED="+p.blocked()+" OVERLAY="+(lockPanel!=null)
+        status="STATE="+state+" ENABLED="+p.enabled+" LOCKED="+p.blocked()+" OVERLAY="+(lockPanel!=null)+" WHOLE_TV="+p.wholeTv
             +" USED_MS="+p.usedMs+" TODAY_MS="+p.todayMs+" REST_MS="+store.restLeft()
             +" AUDIO="+music+" PAUSED_NODE="+paused+" FOREGROUND="+foreground+" ACTION="+action;
         status+=" REMINDER="+RestReminder.get(this).status();
-        boolean badgeVisible=target && lockPanel==null && p.enabled;
+        boolean badgeVisible=target && lockPanel==null && p.enabled && !p.blocked();
         badgePresentation.update(badgeVisible,state,KidTimeModel.watchLeft(p),now);
         boolean full=badgePresentation.expanded;
         WindowManager.LayoutParams badgeParams=(WindowManager.LayoutParams)badge.getLayoutParams();
@@ -146,7 +148,11 @@ public class ProbeService extends AccessibilityService {
             pauseInFlight=false;
             if(store.policy.blocked()) {
                 readPlayback();
-                if(!paused && music && target) {performGlobalAction(GLOBAL_ACTION_HOME);action="暂停未确认，退回主页后锁定";}
+                if(!paused && music && target) {
+                    performGlobalAction(GLOBAL_ACTION_HOME);
+                    if(!store.policy.wholeTv)navigationUntil=SystemClock.elapsedRealtime()+2000;
+                    action="暂停未确认，已退回主页";
+                }
                 else action="播放已停止，进入休息锁定";
                 showLock();record(action);
             }
@@ -167,7 +173,7 @@ public class ProbeService extends AccessibilityService {
         if(!accepted && after!=null)after.run();
     }
     private void showLock() {
-        if(lockPanel!=null || !store.policy.blocked())return;
+        if(lockPanel!=null || !shouldCover())return;
         lockPanel=new GuardPanel(this,true,null);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -180,13 +186,30 @@ public class ProbeService extends AccessibilityService {
         if(lockPanel==null)return;
         windows.removeView(lockPanel);lockPanel=null;RestReminder.get(this).stop();record("LOCK_HIDDEN");
     }
+    private boolean shouldCover() {
+        return LockScope.covers(store.policy.blocked(),store.policy.wholeTv,target,
+            SystemClock.elapsedRealtime()<navigationUntil);
+    }
+    public void leaveForHome() {
+        if(store.policy.wholeTv)return;
+        navigationUntil=SystemClock.elapsedRealtime()+2000;hideLock();
+        performGlobalAction(GLOBAL_ACTION_HOME);
+    }
     @Override protected boolean onKeyEvent(KeyEvent event) {
         if(store!=null && store.policy.blocked()) {
             int code=event.getKeyCode();
-            if(code==KeyEvent.KEYCODE_MEDIA_PLAY||code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            boolean input=code==KeyEvent.KEYCODE_TV_INPUT ||
+                (code>=KeyEvent.KEYCODE_TV_INPUT_HDMI_1 && code<=KeyEvent.KEYCODE_TV_INPUT_VGA_1);
+            if(input && !store.policy.wholeTv) {
+                if(event.getAction()==KeyEvent.ACTION_DOWN) {
+                    navigationUntil=SystemClock.elapsedRealtime()+2000;hideLock();
+                }
+                return false;
+            }
+            if(shouldCover() && (code==KeyEvent.KEYCODE_MEDIA_PLAY||code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                 ||code==KeyEvent.KEYCODE_MEDIA_PAUSE||code==KeyEvent.KEYCODE_MEDIA_NEXT
                 ||code==KeyEvent.KEYCODE_MEDIA_PREVIOUS||code==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-                ||code==KeyEvent.KEYCODE_MEDIA_REWIND) {
+                ||code==KeyEvent.KEYCODE_MEDIA_REWIND)) {
                 if(event.getAction()==KeyEvent.ACTION_DOWN)record("BLOCK_MEDIA_KEY "+code);return true;
             }
         }
@@ -234,6 +257,8 @@ public class ProbeService extends AccessibilityService {
         else if("disable".equals(operation))p.setEnabled(false);
         else if("enable".equals(operation))p.setEnabled(true);
         else if("rest".equals(operation))p.startRest(SystemClock.elapsedRealtime(),System.currentTimeMillis(),store.boot);
+        else if("scope_on".equals(operation))p.wholeTv=true;
+        else if("scope_off".equals(operation))p.wholeTv=false;
         changed(String.valueOf(operation));
     }
     private void record(String line) {
